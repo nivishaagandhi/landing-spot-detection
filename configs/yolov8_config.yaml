@@ -1,0 +1,24 @@
+# configs/yolo.yaml
+
+model:
+  name: yolov8n-seg           # base architecture (can be yolov8s-seg, yolov8m-seg, etc.)
+  weights: models/yolov8n.pt  # trained weights path
+  task: segment
+  img_size: 768               # input image size, as taken by YOLO
+  conf_threshold: 0.4         # confidence threshold for detection
+  iou_threshold: 0.5          # IoU threshold for NMS
+  max_det: 50                 # maximum detections per image
+
+data:
+  yaml_path: data/aerial_dataset/data.yaml  # YOLO dataset file (generated earlier)
+  train: data/aerial_dataset/train/images
+  val: data/aerial_dataset/val/images
+  test: data/aerial_dataset/test/images
+
+training:
+  epochs: 100
+  batch_size: 8
+  optimizer: Adam
+  lr: 0.001
+  device: 0  # GPU index, or 'cpu'
+  save_dir: outputs/yolo_detections/inference_results

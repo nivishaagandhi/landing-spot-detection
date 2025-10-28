@@ -1,0 +1,21 @@
+# BiSeNetV2 Training Configuration
+
+input_height: 512
+input_width: 512
+num_classes: 9
+
+# Training Parameters
+batch_size: 8
+epochs: 50
+learning_rate: 0.001
+
+# Dataset Paths
+train_images: ../data/aerial_dataset/bisenet_dataset/val/images
+train_masks: ../data/aerial_dataset/bisenet_dataset/val/masks
+
+# Model Weights
+# Optional pretrained weights (set to null or remove if none are available)
+pretrained_weights: ../models/bisenetv2_weights.pth
+
+# Save Path
+save_path: ../weights/bisenet_uav_trained.pth
