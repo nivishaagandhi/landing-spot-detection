@@ -63,10 +63,10 @@ def unzip_recursive(root: Path):
             traceback.print_exc()
 
 def build_dataset_structure(aerial_dir: Path):
-    """Create canonical train/val/test images + labels folders. Idempotent."""
+    """Create canonical train/val/test images + color_labels folders."""
     for split in ("train", "val", "test"):
         (aerial_dir / split / "images").mkdir(parents=True, exist_ok=True)
-        (aerial_dir / split / "labels").mkdir(parents=True, exist_ok=True)
+        (aerial_dir / split / "color_labels").mkdir(parents=True, exist_ok=True)
     print(f"Created dataset folders at {aerial_dir.resolve()}")
 
 def main():
