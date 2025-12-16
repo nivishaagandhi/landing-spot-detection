@@ -2,15 +2,21 @@
 """
 04_generate_yolo_config.py
 --------------------------
-- Writes data/aerial_dataset/data.yaml for YOLOv8 (segmentation or detection).
-- Expects classes.json created by previous step.
-- Format:
-    path: <aerial_dataset>
+Generates YOLOv8 segmentation dataset YAML for training.
+
+Reads:
+    configs/yolo_classes.json
+
+Writes:
+    data/aerial_dataset/data.yaml
+
+YAML structure:
+    path: <dataset_root>
     train: train/images
     val: val/images
     test: test/images
     nc: <num_classes>
-    names: {0: 'class_0', 1: 'class_1', ...}
+    names: [class0, class1, ...]
 
 Author: Nivishaa Gandhi
 """
@@ -18,42 +24,52 @@ Author: Nivishaa Gandhi
 import json
 from pathlib import Path
 import yaml
-import sys
 
+# Paths
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
-AERIAL_DIR = PROJECT_ROOT / "data" / "aerial_dataset"
-CLASS_FILE = AERIAL_DIR / "classes.json"
-OUT_FILE = AERIAL_DIR / "data.yaml"
+DATASET_DIR = PROJECT_ROOT / "data" / "aerial_dataset"
 
+CLASSES_JSON = PROJECT_ROOT / "configs" / "yolo_classes.json"
+OUT_YAML = DATASET_DIR / "data.yaml"
+
+# Main function
 def main():
-    if not CLASS_FILE.exists():
-        print("classes.json not found. Run 03_create_class_mapping.py first.")
+    # Check classes file
+    if not CLASSES_JSON.exists():
+        print(f"[ERROR] Missing {CLASSES_JSON}. Run 03_create_class_mapping.py first.")
         return
 
-    with open(CLASS_FILE, "r") as f:
+    # Load classes JSON
+    with open(CLASSES_JSON, "r") as f:
         data = json.load(f)
-    classes = data.get("classes", [])
-    nc = len(classes)
-    # YOLO expects names mapping where keys are integer indices 0..nc-1
-    # Mapping them to class_<id> where id is original label value to be explicit.
-    names = {i: f"class_{classes[i]}" for i in range(nc)}
 
-    content = {
-        "path": str(AERIAL_DIR),
+    classes_dict = data["classes"]  # dict { "0": {"name": ...}, "1": {...}, ... }
+    class_ids = sorted(classes_dict.keys(), key=lambda x: int(x))
+    
+    # Extract ordered class names
+    names = [classes_dict[cid]["name"] for cid in class_ids]
+
+    # Prepare YAML content
+    yaml_content = {
+        "path": "aerial_dataset",
         "train": "train/images",
         "val": "val/images",
         "test": "test/images",
-        "nc": nc,
+        "nc": len(names),
         "names": names
     }
 
-    with open(OUT_FILE, "w") as f:
-        yaml.dump(content, f, default_flow_style=False)
+    # Ensure dataset folder exists
+    DATASET_DIR.mkdir(parents=True, exist_ok=True)
 
-    print(f"Wrote YOLO config to {OUT_FILE}")
-    print(f"nc={nc} names sample: {names}")
-    print("\n04_generate_yolo_config.py complete. Run 05_verify_dataset_integrity.py next.")
+    # Write YAML file
+    with open(OUT_YAML, "w") as f:
+        yaml.dump(yaml_content, f, default_flow_style=False)
 
+    print(f"\nWrote YOLO config --> {OUT_YAML}")
+    print(f"Classes ({len(names)}): {names}")
+
+# Main
 if __name__ == "__main__":
     main()
