@@ -4,21 +4,21 @@
 
 Splits dataset into train/val/test safely:
 - Only includes valid image-mask pairs
-- Prefixes filenames to avoid collisions
+- Uses each frame once, so no frame lands in two splits
 - Creates symlinks in a flat structure
-- Idempotent
+- Keeps an existing split, so images never move between train, val and test
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
-import os
 import random
 from pathlib import Path
 from tqdm import tqdm
 
 
 # Config
-DATA_ROOT = Path("../data")     # Raw dataset root
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_ROOT = PROJECT_ROOT / "data"     # Raw dataset root
 DATASET_DIR = DATA_ROOT / "aerial_dataset"
 SPLIT_RATIOS = {"train": 0.7, "val": 0.2, "test": 0.1}
 SEED = 42
@@ -44,7 +44,9 @@ def collect_valid_pairs(root_dir: Path):
     pairs = []
     missing_count = 0
 
-    mask_paths = list(root_dir.rglob("*/interval*_CAM_label_color/*.png"))
+    # Sorted, so that the same seed always gives the same split
+    mask_paths = sorted(root_dir.rglob("*/interval*_CAM_label_color/*.png"))
+    used = set()
 
     for mask_path in tqdm(mask_paths, desc="Matching masks"):
         ts = mask_path.stem
@@ -52,6 +54,11 @@ def collect_valid_pairs(root_dir: Path):
         if ts not in image_map:
             missing_count += 1
             continue
+
+        # interval1 also contains the interval5 frames
+        if ts in used:
+            continue
+        used.add(ts)
 
         image_path = image_map[ts]
 
@@ -68,12 +75,12 @@ def collect_valid_pairs(root_dir: Path):
     return pairs
 
 
-def create_symlink(src: Path, dst: Path):
-    # Create a symlink if it doesn't exist
-    if not dst.exists():
-        os.symlink(src, dst)
-        return True
-    return False
+def already_split(dataset_dir: Path):
+    # True if an earlier run has already linked images into the splits
+    return any(
+        any((dataset_dir / split / "images").glob("*"))
+        for split in SPLIT_RATIOS
+    )
 
 
 def split_and_link(pairs, dataset_dir: Path):
@@ -119,7 +126,11 @@ def split_and_link(pairs, dataset_dir: Path):
 
 # Main
 if __name__ == "__main__":
-    print(f"Project root: {DATA_ROOT.resolve()}")
+    print(f"Data root: {DATA_ROOT}")
+    if already_split(DATASET_DIR):
+        print(f"Dataset is already split. To split again, delete the train, val and test folders in {DATASET_DIR}.")
+        raise SystemExit(0)
+
     print("Step 1: discovering valid image/mask pairs...")
     pairs = collect_valid_pairs(DATA_ROOT)
     if not pairs:
@@ -127,4 +138,4 @@ if __name__ == "__main__":
 
     print("Step 2: creating symlinks into aerial_dataset splits...")
     split_and_link(pairs, DATASET_DIR)
-    print("\nDataset split complete. Next: 03_create_class_mapping.py")
+    print("\nDataset split complete. Next: 03_generate_yolo_labels.py")

@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """
+03_generate_yolo_labels.py
+
 UAVScenes --> YOLOv8-Seg label converter
+
+Reads:  data/aerial_dataset/<split>/color_labels/*.png
+Writes: data/aerial_dataset/<split>/labels/*.txt
+
+Only the exact colors in configs/cmap.py are used. All other colors count as background.
 
 Features:
 - (Vectorised) CPU preprocessing
@@ -8,7 +15,7 @@ Features:
 - Multiprocessing
 - YOLOv8-seg labels
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 import os
@@ -26,7 +33,7 @@ PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from configs.cmap import rgb2id, remap_class_id
+from configs.cmap import rgb2id
 
 # Config
 DATA_ROOT = os.path.join(PROJECT_ROOT, "data", "aerial_dataset")

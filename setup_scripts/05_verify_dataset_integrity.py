@@ -6,7 +6,7 @@
 - Works with .png/.jpg images and YOLO .txt labels.
 - Reports counts, sample mismatches, and exits non-zero if mismatches found.
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 from pathlib import Path

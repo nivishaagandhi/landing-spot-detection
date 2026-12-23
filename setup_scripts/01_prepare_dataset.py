@@ -4,26 +4,26 @@
 ----------------------
 - Recursively find and extract all .zip archives under the `data/` folder.
   Extraction is performed in-place: each zip is unpacked to a folder with the zip's
-  stem (filename without .zip) inside the same parent directory, and the zip file is
-  removed after successful extraction.
+  stem (filename without .zip) inside the same parent directory. The zip file is kept.
 - Create the canonical dataset layout used by the downstream scripts:
     data/aerial_dataset/
-        train/images, train/labels
-        val/images,   val/labels
-        test/images,  test/labels
+        train/images, train/color_labels
+        val/images,   val/color_labels
+        test/images,  test/color_labels
 
 Notes / design choices:
-- Use pathlib and resolve paths relative to project root (robust for AnyDesk runs).
-- Extraction deletes the original .zip only after a successful extract.
+- Use pathlib and resolve paths relative to project root (works from any folder).
+- Archives are unpacked to a temporary folder first, so a failed extraction is not
+  mistaken for a finished one on the next run.
 - Idempotent: re-running will skip already extracted archives and won't clobber directories.
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 import zipfile
-from pathlib import Path
-import sys
+import shutil
 import traceback
+from pathlib import Path
 
 # Resolve project root robustly 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -34,7 +34,7 @@ AERIAL_DATASET = DATA_ROOT / "aerial_dataset"
 def unzip_recursive(root: Path):
     """
     Recursively extract all .zip files found under `root` (in-place).
-    Each archive <parent>/<name>.zip is extracted to <parent>/<name> and then the .zip is removed.
+    Each archive <parent>/<name>.zip is extracted to <parent>/<name>. The .zip is kept.
     """
     zips = list(root.rglob("*.zip"))
     if not zips:
@@ -47,17 +47,14 @@ def unzip_recursive(root: Path):
             dest = z.parent / z.stem
             if dest.exists():
                 print(f"Already extracted: {z} -> {dest}")
-                # optionally contents could also be verified here
-                # z.unlink()  # remove zip to save space 
                 continue
 
             print(f"Extracting {z} -> {dest} ...")
-            dest.mkdir(parents=True, exist_ok=True)
+            partial = dest.with_name(dest.name + ".partial")
+            shutil.rmtree(partial, ignore_errors=True)  # leftovers of a failed run
             with zipfile.ZipFile(z, "r") as zf:
-                zf.extractall(dest)
-            # If control reaches here, extraction succeeded. Removing the zip to free space
-            # z.unlink()
-            # print(f"Extracted and removed archive: {z.name}")
+                zf.extractall(partial)
+            partial.rename(dest)
         except Exception as e:
             print(f"Failed to extract {z}: {e}")
             traceback.print_exc()

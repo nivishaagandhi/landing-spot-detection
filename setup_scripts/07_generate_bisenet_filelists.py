@@ -15,14 +15,20 @@ Features:
     - Creates a dedicated folder for 'bisenet_filelists' inside `aerial_dataset/`
     - Produces relative paths
     - Only includes images with existing corresponding label IDs
+
+Note:
+    The lists point to the original UAVScenes label IDs (0-25) and are meant for the
+    training tools of the BiSeNet project. 13_train_bisenet.py does not use them.
+
+Author: Nivisha Gandhi
 """
 
 import os
 
 # Configuration
 
-# Dataset root relative to repo root
-DATA_ROOT = "data/aerial_dataset"
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+DATA_ROOT = os.path.join(PROJECT_ROOT, "data", "aerial_dataset")
 
 # Splits to process
 SPLITS = ["train", "val", "test"]
@@ -38,7 +44,6 @@ LABEL_EXTENSION = ".png"
 # Folder to store BiSeNet file lists
 FILELIST_FOLDER_NAME = "bisenet_filelists"
 FILELIST_FOLDER = os.path.join(DATA_ROOT, FILELIST_FOLDER_NAME)
-os.makedirs(FILELIST_FOLDER, exist_ok=True)
 
 # Helper Function
 def generate_file_list(split):
@@ -64,7 +69,7 @@ def generate_file_list(split):
         for file in files:
             if os.path.splitext(file)[1].lower() in IMAGE_EXTENSIONS:
                 full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, start=os.getcwd())
+                rel_path = os.path.relpath(full_path, start=PROJECT_ROOT)
                 image_files.append(rel_path)
 
     image_files.sort()
@@ -75,10 +80,10 @@ def generate_file_list(split):
         for img_path in image_files:
             filename = os.path.splitext(os.path.basename(img_path))[0]
             label_path = os.path.join(labels_dir, filename + LABEL_EXTENSION)
-            label_path = os.path.relpath(label_path, start=os.getcwd())
 
             if os.path.isfile(label_path):
-                f.write(f"{img_path} {label_path}\n")
+                rel_label = os.path.relpath(label_path, start=PROJECT_ROOT)
+                f.write(f"{img_path} {rel_label}\n")
                 valid_count += 1
             else:
                 print(f"Warning: Label not found for image: {img_path}")
@@ -88,6 +93,7 @@ def generate_file_list(split):
 
 # Main
 if __name__ == "__main__":
+    os.makedirs(FILELIST_FOLDER, exist_ok=True)
     for split in SPLITS:
         generate_file_list(split)
 

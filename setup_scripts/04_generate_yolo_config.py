@@ -18,7 +18,7 @@ YAML structure:
     nc: <num_classes>
     names: [class0, class1, ...]
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 import json
@@ -37,7 +37,7 @@ OUT_YAML = DATASET_DIR / "data.yaml"
 def main():
     # Check classes file
     if not CLASSES_JSON.exists():
-        print(f"[ERROR] Missing {CLASSES_JSON}. Run 03_create_class_mapping.py first.")
+        print(f"[ERROR] Missing {CLASSES_JSON}. It should be part of the repository.")
         return
 
     # Load classes JSON
@@ -52,7 +52,7 @@ def main():
 
     # Prepare YAML content
     yaml_content = {
-        "path": "aerial_dataset",
+        "path": str(DATASET_DIR),  # absolute, so YOLO finds it from any folder
         "train": "train/images",
         "val": "val/images",
         "test": "test/images",

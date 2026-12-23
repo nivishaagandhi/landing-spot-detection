@@ -2,7 +2,7 @@
 """
 06_build_bisenet_symlinks.py
 
-creates BiSeNetV2-compatible label symlinks by matching RGB 
+Creates BiSeNetV2-compatible label symlinks by matching RGB 
 images to UAVScenes label_id masks using filename stems.
 
 - Fully interval agnostic: finds any directory ending with '_CAM_label_id'
@@ -12,20 +12,19 @@ images to UAVScenes label_id masks using filename stems.
 - Uses symbolic links only (no data duplication)
 - Idempotent
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 import logging
 from pathlib import Path
 
 # Portable Configuration
-# Project root (folder containing this script's parent)
-PROJECT_ROOT = Path(__file__).resolve().parent.parent / "data"
-
-AERIAL_DATASET = PROJECT_ROOT / "aerial_dataset"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_ROOT = PROJECT_ROOT / "data"
+AERIAL_DATASET = DATA_ROOT / "aerial_dataset"
 
 # Scan the entire data folder
-LABEL_ROOT = PROJECT_ROOT  
+LABEL_ROOT = DATA_ROOT
 
 IMAGE_EXT = ".jpg"
 LABEL_EXT = ".png"
