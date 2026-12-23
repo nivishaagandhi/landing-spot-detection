@@ -1,13 +1,16 @@
 """
 configs/cmap.py
 ---------------
-Cleaned color map for aerial segmentation -> YOLO conversion.
-Keeps only 0–8 valid classes, defines RGB codes, and provides
-a helper mapping for unknown class colors to their closest match.
+Class definitions shared by the YOLO and BiSeNet pipelines.
+
+UAVScenes uses label IDs from 0 to 25. This project trains on 9 classes (0-8).
+This module holds the names and colors of those 9 classes, the rules for merging
+the other UAVScenes IDs into them, and helpers that apply the rules to whole masks.
+
+Author: Nivisha Gandhi
 """
 
 import numpy as np
-from scipy.spatial import distance
 
 # Only the 9 valid classes (0–8) used in training
 cmap = {
@@ -35,14 +38,14 @@ def find_closest_class(rgb):
     return int(np.argmin(dists))
 
 
-# --- Optional: define known remap hints for unlisted classes ---
-# These are RGBs from your original cmap (classes 9–25), mapped to nearest valid ones.
+# --- Merge rules for the UAVScenes IDs outside 0-8 ---
+# Keys are original UAVScenes label IDs, values are training class IDs.
 unknown_to_known = {
-    9: 7,   # container → container (same class)
+    9: 7,   # container → container (same class, new ID)
     10: 3,  # airstrip → paved_motor_road
     11: 2,  # traffic_barrier → dirt_motor_road
     12: 6,  # unknown gray → bridge
-    13: 8,  # green_field → green_field
+    13: 8,  # green_field → green_field (same class, new ID)
     14: 8,  # wild_field → green_field
     15: 1,  # solar_board → roof
     16: 1,  # umbrella → roof (visual similarity)
@@ -70,12 +73,42 @@ def remap_class_id(class_id, rgb=None):
     return 0  # fallback to background
 
 
+# --- Whole-mask helpers ---
+def ids_to_training_ids(mask):
+    """
+    Convert an HxW mask of UAVScenes label IDs (0-25) to training IDs (0-8).
+
+    A lookup table replaces a per-pixel loop. IDs without a rule become background.
+    """
+    lookup = np.array([remap_class_id(i) for i in range(256)], dtype=np.uint8)
+    return lookup[mask]
+
+
+def rgb_to_class(mask_rgb):
+    """
+    Convert an HxWx3 RGB mask to training IDs (0-8).
+
+    Colors in `cmap` map exactly. Any other color takes the class with the closest color.
+    """
+    flat = mask_rgb.reshape(-1, 3).astype(np.uint32)
+    # Pack each color into one integer so that finding unique colors stays fast
+    packed = (flat[:, 0] << 16) | (flat[:, 1] << 8) | flat[:, 2]
+    colors, inverse = np.unique(packed, return_inverse=True)
+
+    classes = np.empty(len(colors), dtype=np.uint8)
+    for i, color in enumerate(colors.tolist()):
+        rgb = (color >> 16, (color >> 8) & 255, color & 255)
+        classes[i] = rgb2id[rgb] if rgb in rgb2id else find_closest_class(rgb)
+
+    return classes[inverse].reshape(mask_rgb.shape[:2])
+
+
 # --- Debug info ---
 if __name__ == "__main__":
-    print("✅ Valid YOLO classes:")
+    print("Training classes:")
     for k, v in cmap.items():
         print(f"  {k}: {v['name']} -> {v['RGB']}")
 
-    print("\n🔁 Remap rules for unknown classes:")
+    print("\nMerge rules for other UAVScenes IDs:")
     for k, v in unknown_to_known.items():
         print(f"  {k} → {v} ({cmap[v]['name']})")

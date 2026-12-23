@@ -9,13 +9,14 @@ batch_size: 8
 epochs: 50
 learning_rate: 0.001
 
-# Dataset Paths
-train_images: ../data/aerial_dataset/bisenet_dataset/val/images
-train_masks: ../data/aerial_dataset/bisenet_dataset/val/masks
+# Dataset Paths (relative to the project root)
+# masks_remapped is written by 12_remap_labels.py and holds class IDs 0-8
+train_images: data/aerial_dataset/bisenet_dataset/train/images
+train_masks: data/aerial_dataset/bisenet_dataset/train/masks_remapped
 
 # Model Weights
-# Optional pretrained weights (set to null or remove if none are available)
-pretrained_weights: ../models/bisenetv2_weights.pth
+# Cityscapes weights from the BiSeNet project (set to null to train without them)
+pretrained_weights: pretrained/model_final_v2_city.pth
 
 # Save Path
-save_path: ../weights/bisenet_uav_trained.pth
+save_path: weights/bisenet_uav_trained.pth

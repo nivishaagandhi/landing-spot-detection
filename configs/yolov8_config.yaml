@@ -1,8 +1,8 @@
-# configs/yolo.yaml
+# YOLOv8 Segmentation Training Configuration (paths are relative to the project root)
 
 model:
   name: yolov8n-seg           # base architecture (can be yolov8s-seg, yolov8m-seg, etc.)
-  weights: models/yolov8n.pt  # trained weights path
+  weights: models/yolov8n-seg.pt  # starting weights (must be a -seg model)
   task: segment
   img_size: 768               # input image size, as taken by YOLO
   conf_threshold: 0.4         # confidence threshold for detection
@@ -20,5 +20,5 @@ training:
   batch_size: 8
   optimizer: Adam
   lr: 0.001
-  device: 0  # GPU index, or 'cpu'
+  device: 0  # GPU index, or 'cpu' (falls back to CPU without a GPU)
   save_dir: outputs/yolo_detections/inference_results
