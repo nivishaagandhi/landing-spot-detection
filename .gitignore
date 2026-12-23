@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Dataset and generated files
+data/
+logs/
+outputs/
+weights/
+runs/
+
+# Downloaded model weights
+models/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store

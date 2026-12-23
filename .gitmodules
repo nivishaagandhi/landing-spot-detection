@@ -1,0 +1,3 @@
+[submodule "BiSeNet"]
+	path = BiSeNet
+	url = https://github.com/CoinCheung/BiSeNet.git
