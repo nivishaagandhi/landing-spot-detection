@@ -6,18 +6,17 @@ Description:
     This script verifies the dataset integrity and structure before training YOLO.
     It checks:
         - Existence of train/val/test folders
-        - Proper subfolders (images, labels, yolo_labels)
-        - Matching image-label pairs
+        - Proper subfolders (images, labels)
+        - Matching image-label pairs (.png label masks, so run setup script 06 first)
         - Image/mask readability
         - File count summaries
 
 Usage:
     python3 06_verify_dataset_structure.py --dataset_path ../data/aerial_dataset
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
-import os
 import cv2
 import argparse
 import logging
@@ -29,7 +28,7 @@ from tqdm import tqdm
 
 def setup_logger():
     """Configure logging for console output and file log"""
-    log_dir = Path("logs")
+    log_dir = Path(__file__).resolve().parent.parent / "logs"
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "verify_dataset_structure.log"
 
@@ -77,7 +76,7 @@ def get_file_pairs(images_dir: Path, labels_dir: Path):
     missing_labels = image_basenames - label_basenames
     missing_images = label_basenames - image_basenames
 
-    return list(common), list(missing_labels), list(missing_images)
+    return sorted(common), list(missing_labels), list(missing_images)
 
 
 def check_readability(pairs, images_dir: Path, labels_dir: Path, sample_limit=50):
@@ -85,8 +84,11 @@ def check_readability(pairs, images_dir: Path, labels_dir: Path, sample_limit=50
     failed_images, failed_labels = [], []
     sample_pairs = pairs[:sample_limit]
 
+    # Images are .jpg in UAVScenes, so look files up by name instead of assuming .png
+    images = {f.stem: f for f in images_dir.iterdir() if f.suffix.lower() in [".png", ".jpg", ".jpeg"]}
+
     for basename in tqdm(sample_pairs, desc="Checking file readability", ncols=100):
-        img_path = images_dir / f"{basename}.png"
+        img_path = images[basename]
         lbl_path = labels_dir / f"{basename}.png"
 
         img = cv2.imread(str(img_path))

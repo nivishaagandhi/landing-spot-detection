@@ -11,7 +11,7 @@ This script:
 - Trains the model on the specified train/val dataset
 - Saves checkpoints and training results automatically
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
 import torch
@@ -39,14 +39,16 @@ def train_yolo():
     print(f"[INFO] Using YOLO config: {CONFIG_YAML}")
 
     # Detect device
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = cfg["training"].get("device", 0) if torch.cuda.is_available() else "cpu"
     print(f"[INFO] Training on device: {device}")
 
     # Load YOLO model
     model_name = cfg["model"]["weights"] if "weights" in cfg["model"] else "yolov8n-seg.pt"
     model_path = PROJECT_ROOT / model_name
     if not model_path.exists():
-        raise FileNotFoundError(f"YOLO weights not found: {model_path}")
+        raise FileNotFoundError(
+            f"YOLO weights not found: {model_path}. See 'Model weights' in README.md."
+        )
     print(f"[INFO] Loading YOLOv8 model from {model_path}...")
     model = YOLO(str(model_path))
 

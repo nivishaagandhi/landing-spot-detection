@@ -1,88 +1,79 @@
 #!/usr/bin/env python3
 """
-evaluate_yolo_seg.py
-
-Evaluates a YOLOv8 segmentation model on a given dataset.
+09_evaluate_yolo_results.py
+---------------------------
+Evaluates a trained YOLOv8 segmentation model.
 
 This script:
-    - Loads a trained YOLOv8 segmentation model.
-    - Reads dataset paths from a YAML file (train/val/test splits).
-    - Evaluates model performance on the validation split.
-    - Prints metrics (mAP, IoU) and optionally plots predictions.
+    - Loads the best checkpoint written by 08_train_yolo.py (or the one given by --weights)
+    - Evaluates it on the validation or test split
+    - Prints precision, recall and mAP for boxes and masks, and saves plots
 
-Author: Nivishaa Gandhi
+Usage:
+    python3 09_evaluate_yolo_results.py --split test
+
+Author: Nivisha Gandhi
 """
 
-from pathlib import Path
-from ultralytics import YOLO
+import argparse
 import sys
+from pathlib import Path
 
-# CONFIGURATION
+import torch
+import yaml
+from ultralytics import YOLO
 
-# Path to trained YOLOv8 segmentation model
-MODEL_PATH = "../models/yolov8n.pt"  # change if needed
-
-# Path to dataset YAML file (same format used during training)
-DATA_YAML = "../data/aerial_dataset/data.yaml"
-
-# Device: 'cpu' or 'cuda'
-DEVICE = "cuda"
-
-# Batch size for evaluation
-BATCH_SIZE = 4
-
-# Image size (pixels) for evaluation
-IMG_SIZE = 640
-
-# Confidence threshold for detection
-CONF_THRESHOLD = 0.25
-
-# IoU threshold for evaluation metrics
-IOU_THRESHOLD = 0.5
+# Paths
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_YAML = PROJECT_ROOT / "configs" / "yolov8_config.yaml"
 
 
-# HELPER FUNCTIONS
+def evaluate(weights: Path, data_yaml: Path, args):
+    """Run the evaluation and print the metrics."""
+    for path in (weights, data_yaml):
+        if not path.is_file():
+            sys.exit(f"[ERROR] File not found: {path}")
 
-def check_files_exist():
-    """
-    Ensures the model file and dataset YAML exist.
-    """
-    if not Path(MODEL_PATH).is_file():
-        sys.exit(f"[ERROR] Model file not found: {MODEL_PATH}")
-
-    if not Path(DATA_YAML).is_file():
-        sys.exit(f"[ERROR] Dataset YAML file not found: {DATA_YAML}")
-
-def eval_yolo_model():
-    """
-    Evaluates the YOLOv8 segmentation model on the validation split.
-    """
-    # Check required files
-    check_files_exist()
-
-    # Load the trained YOLOv8 segmentation model
-    print(f"[INFO] Loading YOLOv8 model from: {MODEL_PATH}")
-    model = YOLO(MODEL_PATH)
-
-    # Perform validation/evaluation
-    print(f"[INFO] Evaluating model on validation split...")
+    print(f"[INFO] Evaluating {weights} on the {args.split} split...")
+    model = YOLO(str(weights))
     results = model.val(
-        data=DATA_YAML,           # Dataset YAML file
-        imgsz=IMG_SIZE,           # Resize images to this size
-        batch=BATCH_SIZE,
-        device=DEVICE,
-        conf=CONF_THRESHOLD,
-        iou=IOU_THRESHOLD,
-        verbose=True,
-        plots=True                # Set to True to generate plots of predictions
+        data=str(data_yaml),
+        split=args.split,
+        imgsz=args.img_size,
+        batch=args.batch,
+        device=0 if torch.cuda.is_available() else "cpu",
+        conf=args.conf,
+        iou=args.iou,
+        project=str(PROJECT_ROOT / "outputs" / "yolo_evaluation"),
+        name=args.split,
+        exist_ok=True,
+        plots=True
     )
 
-    print("[INFO] Evaluation complete.")
-    print("[INFO] Key metrics:")
-    print(results.metrics)        # Dictionary with mAP, precision, recall, IoU, etc.
+    print("[INFO] Key metrics (B = boxes, M = masks):")
+    for name, value in results.results_dict.items():
+        print(f"  {name}: {value:.4f}")
 
 
-# MAIN ENTRY
+def main():
+    with open(CONFIG_YAML, "r") as f:
+        cfg = yaml.safe_load(f)
+    trained = PROJECT_ROOT / cfg["training"]["save_dir"] / "yolo_seg_train" / "weights" / "best.pt"
+
+    parser = argparse.ArgumentParser(description="Evaluate a trained YOLOv8 segmentation model.")
+    parser.add_argument("--weights", type=Path, default=trained, help="Path to the trained model")
+    parser.add_argument("--split", choices=["val", "test"], default="val")
+    parser.add_argument("--img_size", type=int, default=cfg["model"]["img_size"],
+                        help="Image size (default: same as in training)")
+    parser.add_argument("--batch", type=int, default=4)
+    # mAP needs the low-confidence predictions too, so this stays far below the inference threshold
+    parser.add_argument("--conf", type=float, default=0.001, help="Confidence threshold")
+    parser.add_argument("--iou", type=float, default=cfg["model"]["iou_threshold"],
+                        help="IoU threshold for non-maximum suppression")
+    args = parser.parse_args()
+
+    evaluate(args.weights, PROJECT_ROOT / cfg["data"]["yaml_path"], args)
+
 
 if __name__ == "__main__":
-    eval_yolo_model()
+    main()

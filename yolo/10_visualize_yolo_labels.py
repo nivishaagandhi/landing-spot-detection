@@ -2,8 +2,8 @@
 """
 10_visualize_yolo_labels.py
 ---------------------------
-Visualize YOLO segmentation/box labels on images.
-Saves overlayed images for quick inspection.
+Draws YOLO segmentation polygons or boxes on the images.
+Saves the overlays for quick inspection.
 
 Usage:
 python3 10_visualize_yolo_labels.py \
@@ -11,37 +11,17 @@ python3 10_visualize_yolo_labels.py \
     --images ../data/aerial_dataset/test/images \
     --output ../outputs/yolo_test_visualizations
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
-
-import os
-import cv2
 import argparse
+import os
+from pathlib import Path
+
+import cv2
 import numpy as np
 
-# Args
-parser = argparse.ArgumentParser()
-parser.add_argument("--labels", required=True, help="Path to YOLO label folder (.txt)")
-parser.add_argument("--images", required=True, help="Path to corresponding images")
-parser.add_argument("--output", required=True, help="Path to save visualizations")
-parser.add_argument("--img_size", type=int, default=768)
-args = parser.parse_args()
-
-os.makedirs(args.output, exist_ok=True)
-
-# Helpers
-def yolo_to_bbox(line, img_w, img_h):
-    """Convert YOLO bbox line to pixel coordinates."""
-    parts = line.strip().split()
-    if len(parts) < 5:
-        return None
-    cls, x_c, y_c, w, h = map(float, parts[:5])
-    x1 = int((x_c - w / 2) * img_w)
-    y1 = int((y_c - h / 2) * img_h)
-    x2 = int((x_c + w / 2) * img_w)
-    y2 = int((y_c + h / 2) * img_h)
-    return int(cls), x1, y1, x2, y2
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 COLORS = [
     (0, 0, 255), (0, 255, 0), (255, 0, 0),
@@ -49,43 +29,75 @@ COLORS = [
     (128, 0, 128), (128, 128, 0), (0, 128, 128)
 ]
 
-# Main Loop
-for lbl_file in sorted(os.listdir(args.labels)):
-    if not lbl_file.endswith(".txt"):
-        continue
 
-    label_path = os.path.join(args.labels, lbl_file)
-    img_file = lbl_file.replace(".txt", ".png")
-    img_path = os.path.join(args.images, img_file)
+# Helpers
+def yolo_to_points(line, img_w, img_h):
+    """
+    Convert one YOLO label line to (class ID, pixel corner points).
 
-    if not os.path.exists(img_path):
-        print(f"[WARN] Image not found for label: {lbl_file}")
-        continue
+    A line with 4 values after the class ID is a box (x_center, y_center, width, height).
+    A line with 6 or more is a polygon (x1, y1, x2, y2, ...). All values are normalized.
+    """
+    parts = line.split()
+    values = [float(v) for v in parts[1:]]
 
-    try:
-        with open(label_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
-    except UnicodeDecodeError:
-        print(f"[SKIP] Corrupt or non-text label file: {lbl_file}")
-        continue
+    if len(values) == 4:
+        x_c, y_c, w, h = values
+        points = [(x_c - w / 2, y_c - h / 2), (x_c + w / 2, y_c - h / 2),
+                  (x_c + w / 2, y_c + h / 2), (x_c - w / 2, y_c + h / 2)]
+    elif len(values) >= 6 and len(values) % 2 == 0:
+        points = list(zip(values[::2], values[1::2]))
+    else:
+        return None
 
-    img = cv2.imread(img_path)
-    if img is None:
-        print(f"[SKIP] Could not read image: {img_file}")
-        continue
+    pixels = np.array(points) * [img_w, img_h]
+    return int(parts[0]), pixels.round().astype(np.int32)
 
+
+def draw_labels(img, lines):
+    """Draw every valid label line on the image."""
     h, w = img.shape[:2]
     for line in lines:
-        bbox = yolo_to_bbox(line, w, h)
-        if not bbox:
+        label = yolo_to_points(line, w, h)
+        if label is None:
             continue
-        cls, x1, y1, x2, y2 = bbox
+        cls, points = label
         color = COLORS[cls % len(COLORS)]
-        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
-        cv2.putText(img, str(cls), (x1, max(20, y1 - 5)),
+        cv2.polylines(img, [points], True, color, 2)
+        x, y = points.min(axis=0)
+        cv2.putText(img, str(cls), (int(x), max(20, int(y) - 5)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
 
-    save_path = os.path.join(args.output, img_file)
-    cv2.imwrite(save_path, img)
 
-print(f"Visualizations saved to {args.output}")
+# Main
+def main():
+    parser = argparse.ArgumentParser(description="Draw YOLO labels on images.")
+    parser.add_argument("--labels", required=True, help="Path to YOLO label folder (.txt)")
+    parser.add_argument("--images", required=True, help="Path to corresponding images")
+    parser.add_argument("--output", required=True, help="Path to save visualizations")
+    args = parser.parse_args()
+
+    os.makedirs(args.output, exist_ok=True)
+    images = {p.stem: p for p in Path(args.images).iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS}
+
+    saved = 0
+    for label_path in sorted(Path(args.labels).glob("*.txt")):
+        img_path = images.get(label_path.stem)
+        if img_path is None:
+            print(f"[WARN] Image not found for label: {label_path.name}")
+            continue
+
+        img = cv2.imread(str(img_path))
+        if img is None:
+            print(f"[SKIP] Could not read image: {img_path.name}")
+            continue
+
+        draw_labels(img, label_path.read_text(encoding="utf-8").splitlines())
+        cv2.imwrite(os.path.join(args.output, img_path.name), img)
+        saved += 1
+
+    print(f"{saved} visualizations saved to {args.output}")
+
+
+if __name__ == "__main__":
+    main()

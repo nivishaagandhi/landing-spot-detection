@@ -9,6 +9,10 @@ Description:
 
     Output text files are saved in the corresponding 'yolo_labels' folder.
 
+    This is an alternative to setup_scripts/03_generate_yolo_labels.py, which treats
+    unlisted classes as background instead of merging them. YOLO trains on the 'labels'
+    folder, so these files are only used if they are copied there.
+
 Requirements:
     - cmap.py must be importable (ensure it's in 'configs' folder)
     - Dataset verified using 06_verify_dataset_structure.py
@@ -16,19 +20,17 @@ Requirements:
 Usage:
     python3 07_convert_masks_to_yolo_remap.py --dataset_path ../data/aerial_dataset
 
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
-import os
-import cv2
 import argparse
 import logging
-import numpy as np
-from pathlib import Path
-from tqdm import tqdm
-
 import sys
 from pathlib import Path
+
+import cv2
+import numpy as np
+from tqdm import tqdm
 
 # Add project root to Python path so "configs" can be imported
 FILE = Path(__file__).resolve()
@@ -37,11 +39,11 @@ if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 
 # Import cmap helper functions
-from configs.cmap import rgb2id, remap_class_id, id2rgb
+from configs.cmap import ids_to_training_ids, rgb_to_class
 
 # Logging
 def setup_logger():
-    log_dir = Path("logs")
+    log_dir = ROOT / "logs"
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "convert_masks_to_yolo_remap.log"
 
@@ -72,7 +74,7 @@ def get_split_paths(dataset_path: Path):
     return paths
 
 
-def convert_mask_to_yolo(mask_path: Path, output_path: Path, image_size=None):
+def convert_mask_to_yolo(mask_path: Path, output_path: Path):
     """
     Converts a segmentation mask (color or ID) into YOLO segmentation format.
     - Reads mask as RGB or grayscale
@@ -83,22 +85,12 @@ def convert_mask_to_yolo(mask_path: Path, output_path: Path, image_size=None):
     if mask is None:
         raise ValueError(f"Failed to read mask: {mask_path}")
 
-    # If mask is RGB, map to IDs using rgb2id mapping
-    if len(mask.shape) == 3:
-        h, w, _ = mask.shape
-        mask_flat = mask.reshape(-1, 3)
-        ids = np.zeros(mask_flat.shape[0], dtype=np.uint8)
-
-        for i, rgb in enumerate(mask_flat):
-            rgb_tuple = tuple(rgb.tolist())
-            if rgb_tuple in rgb2id:
-                ids[i] = rgb2id[rgb_tuple]
-            else:
-                ids[i] = remap_class_id(-1, rgb)
-        mask_ids = ids.reshape(h, w)
+    if mask.ndim == 3:
+        # Color mask: OpenCV loads BGR, the color map uses RGB
+        mask_ids = rgb_to_class(cv2.cvtColor(mask[:, :, :3], cv2.COLOR_BGR2RGB))
     else:
-        # Grayscale mask (assumed to contain class IDs)
-        mask_ids = np.vectorize(remap_class_id)(mask)
+        # Grayscale mask with UAVScenes label IDs
+        mask_ids = ids_to_training_ids(mask)
 
     # Create YOLO polygons for each class
     yolo_lines = []
