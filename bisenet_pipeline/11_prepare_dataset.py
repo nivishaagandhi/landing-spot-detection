@@ -8,7 +8,7 @@ Uses existing folder structure:
     data/aerial_dataset/
         ├── train/
         │   ├── images/
-        │   ├── labels/ (.png segmentation masks)
+        │   ├── labels/ (.png masks linked by setup_scripts/06)
         ├── val/
         │   ├── images/
         │   ├── labels/
@@ -19,11 +19,9 @@ Uses existing folder structure:
 Creates symbolic links
 Outputs to: data/aerial_dataset/bisenet_dataset/
 
-
-Author: Nivishaa Gandhi
+Author: Nivisha Gandhi
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -34,6 +32,7 @@ DATASET_ROOT = ROOT_DIR / "data" / "aerial_dataset"
 OUTPUT_DIR = DATASET_ROOT / "bisenet_dataset"
 
 SPLITS = ["train", "val", "test"]
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 # Create Symbolic links
 def create_symlink(src: Path, dst: Path):
@@ -42,7 +41,8 @@ def create_symlink(src: Path, dst: Path):
     If dst exists but points elsewhere, it is replaced.
     """
     try:
-        if dst.exists():
+        # is_symlink() also catches links whose target no longer exists
+        if dst.exists() or dst.is_symlink():
             if dst.is_symlink() and dst.resolve() == src.resolve():
                 print(f"[OK] Symlink already exists: {dst} --> {src}")
                 return
@@ -65,7 +65,7 @@ def verify_split(split_path: Path):
         print(f"[WARN] Missing folders under {split_path.name}, skipping this split.")
         return False
 
-    img_count = len(list(img_dir.glob("*.png")))
+    img_count = sum(p.suffix.lower() in IMAGE_EXTENSIONS for p in img_dir.iterdir())
     mask_count = len(list(mask_dir.glob("*.png")))
 
     if img_count == 0 or mask_count == 0:
@@ -104,7 +104,7 @@ def main():
 
     print(f"\n[INFO] BiSeNet dataset successfully prepared at: {OUTPUT_DIR}")
     print("[INFO] All splits linked. Dynamic resizing will occur during training.\n")
-    print("\nTip: Adjust 'img_size' in your training script to control input resolution.\n")
+    print("Tip: input_height and input_width in configs/bisenet_config.yaml set the resolution.\n")
 
 
 # Main

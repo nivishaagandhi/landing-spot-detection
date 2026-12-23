@@ -2,54 +2,48 @@
 """
 12_remap_labels.py
 ------------------
-Remaps UAVScene / aerial dataset label colors & IDs into BiSeNet-compatible IDs (0–8).
-It reads all mask images (in data/aerial_dataset/bisenet_dataset/*/masks),
-maps colors using configs/cmap.py logic, and overwrites them with remapped IDs.
+Remaps UAVScenes label IDs or colors to the training class IDs (0-8).
 
+Reads:  data/aerial_dataset/bisenet_dataset/<split>/masks
+Writes: data/aerial_dataset/bisenet_dataset/<split>/masks_remapped
 
-Author: Nivishaa Gandhi
+The original masks are not changed. The rules are in configs/cmap.py.
+
+Author: Nivisha Gandhi
 """
 
-import os
+import sys
 from pathlib import Path
+
 import numpy as np
 from PIL import Image
-import sys
 
 # Auto add project root for imports
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from configs.cmap import rgb2id, remap_class_id, cmap  # type: ignore
+from configs.cmap import ids_to_training_ids, rgb_to_class
 
 # Define dataset paths
 DATASET_DIR = ROOT_DIR / "data" / "aerial_dataset" / "bisenet_dataset"
 SPLITS = ["train", "val", "test"]
 
 def remap_mask(mask_path: Path, output_path: Path):
-    """Convert RGB mask to remapped class ID mask."""
-    img = np.array(Image.open(mask_path).convert("RGB"))
-    h, w, _ = img.shape
-    new_mask = np.zeros((h, w), dtype=np.uint8)
+    """Convert one mask (label IDs or RGB colors) to training class IDs 0-8."""
+    img = Image.open(mask_path)
 
-    # Map each pixel
-    for rgb_tuple, class_id in rgb2id.items():
-        matches = np.all(img == rgb_tuple, axis=-1)
-        new_mask[matches] = remap_class_id(class_id, rgb_tuple)
+    if img.mode == "L":
+        # UAVScenes *_CAM_label_id mask: each pixel is already a label ID (0-25)
+        new_mask = ids_to_training_ids(np.array(img))
+    else:
+        # Color mask
+        new_mask = rgb_to_class(np.array(img.convert("RGB")))
 
-    # Handle unknown colors
-    unique_rgbs = np.unique(img.reshape(-1, 3), axis=0)
-    for rgb in unique_rgbs:
-        rgb_t = tuple(rgb.tolist())
-        if rgb_t not in rgb2id:
-            cid = remap_class_id(-1, rgb)
-            new_mask[np.all(img == rgb_t, axis=-1)] = cid
-
-    Image.fromarray(new_mask, mode="L").save(output_path)
+    Image.fromarray(new_mask).save(output_path)
 
 
 def main():
-    print(f"[INFO] Starting remap from UAVScene to BiSeNet compatible labels...")
+    print("[INFO] Starting remap from UAVScenes to BiSeNet compatible labels...")
     print(f"[INFO] Dataset root: {DATASET_DIR}")
 
     if not DATASET_DIR.exists():
@@ -72,7 +66,7 @@ def main():
             out_path = out_dir / mask_path.name
             remap_mask(mask_path, out_path)
             if i % 50 == 0 or i == len(mask_files):
-                print(f"-->{i}/{len(mask_files)} masks processed")
+                print(f"--> {i}/{len(mask_files)} masks processed")
 
         print(f"Saved remapped masks to {out_dir}")
 

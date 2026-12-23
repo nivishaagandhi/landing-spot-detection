@@ -4,52 +4,41 @@
 --------------------
 BiSeNetV2 Training Script for UAV Landing Zone Detection
 
-Trains a BiSeNetV2 model to segment safe landing areas from aerial UAV imagery.
+Trains a BiSeNetV2 model to segment surface types in aerial UAV imagery.
 
-- Loads and preprocesses UAV images and masks (resized, remapped, tensorized).  
-- Handles BiSeNetV2’s multi output supervision during training.  
-- Supports pretrained weight loading and YAML based configuration.  
-- Saves the trained model checkpoint after each training run.
+- Loads UAV images and the masks from 12_remap_labels.py.
+- Handles BiSeNetV2's multi-output supervision during training.
+- Supports pretrained weight loading and YAML-based configuration.
+- Saves the trained model checkpoint after training.
 
-
-Author: Nivishaa Gandhi
-
+Author: Nivisha Gandhi
 """
 
-import os
 import sys
-import yaml
+from pathlib import Path
+
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
+import yaml
+from PIL import Image
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
-from PIL import Image
 from tqdm import tqdm
 
 # Path Setup / Import BiSeNet model
-ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-CONFIGS_DIR = os.path.join(ROOT_DIR, "configs")
-BISE_MODELS_DIR = os.path.join(ROOT_DIR, "BiSeNet", "lib", "models")
-
-sys.path.append(ROOT_DIR)
-sys.path.append(CONFIGS_DIR)
-sys.path.append(BISE_MODELS_DIR)
-
-print(f"Added paths:\n  ROOT_DIR: {ROOT_DIR}\n  CONFIGS_DIR: {CONFIGS_DIR}\n  BISE_MODELS_DIR: {BISE_MODELS_DIR}")
-
-# Imports
-try:
-    from cmap_bisenet import rgb_to_class
-    print("Successfully imported rgb_to_class from cmap_bisenet.")
-except Exception as e:
-    print(f"Could not import cmap_bisenet: {e}")
+ROOT_DIR = Path(__file__).resolve().parents[1]
+CONFIG_PATH = ROOT_DIR / "configs" / "bisenet_config.yaml"
+BISENET_MODELS_DIR = ROOT_DIR / "BiSeNet" / "lib" / "models"
+sys.path.append(str(BISENET_MODELS_DIR))
 
 try:
     from bisenetv2 import BiSeNetV2
-    print("Successfully imported BiSeNetV2.")
-except Exception as e:
-    print(f"Could not import BiSeNetV2: {e}")
+except ModuleNotFoundError as e:
+    sys.exit(f"Could not import BiSeNetV2 ({e}). Run: git submodule update --init")
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 
 # Config Loader
@@ -62,36 +51,47 @@ def load_config(path):
 
 # Dataset
 class UAVDataset(Dataset):
-    def __init__(self, image_dir, mask_dir, transform=None, size=(512, 512)):
-        self.image_dir = image_dir
-        self.mask_dir = mask_dir
-        self.images = sorted(os.listdir(image_dir))
-        self.masks = sorted(os.listdir(mask_dir))
-        self.transform = transform
-        self.size = size
+    """Image and mask pairs matched by filename. Masks hold class IDs 0-8."""
+
+    def __init__(self, image_dir, mask_dir, size=(512, 512)):
+        for folder in (image_dir, mask_dir):
+            if not folder.is_dir():
+                sys.exit(f"Folder not found: {folder}. Run scripts 11 and 12 first.")
+
+        masks = {p.stem: p for p in mask_dir.glob("*.png")}
+        images = sorted(p for p in image_dir.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)
+        self.pairs = [(img, masks[img.stem]) for img in images if img.stem in masks]
+        if not self.pairs:
+            sys.exit(f"No image-mask pairs found in {image_dir} and {mask_dir}")
+
+        self.size = size  # (width, height)
+        self.to_tensor = transforms.ToTensor()
+        print(f"Found {len(self.pairs)} image-mask pairs")
 
     def __len__(self):
-        return len(self.images)
+        return len(self.pairs)
 
     def __getitem__(self, idx):
-        img_path = os.path.join(self.image_dir, self.images[idx])
-        mask_path = os.path.join(self.mask_dir, self.masks[idx])
+        img_path, mask_path = self.pairs[idx]
+        image = Image.open(img_path).convert("RGB").resize(self.size, Image.BILINEAR)
+        # Nearest keeps class IDs intact, other filters would mix them
+        mask = Image.open(mask_path).resize(self.size, Image.NEAREST)
+        return self.to_tensor(image), torch.from_numpy(np.array(mask)).long()
 
-        image = Image.open(img_path).convert("RGB")
-        mask = Image.open(mask_path).convert("RGB")
 
-        # Resize both
-        image = image.resize(self.size, Image.BILINEAR)
-        mask = mask.resize(self.size, Image.NEAREST)
+# Pretrained Weights
+def load_pretrained(model, path, device):
+    """
+    Load every pretrained layer that fits the model.
 
-        mask = rgb_to_class(np.array(mask))
-
-        if self.transform:
-            image = self.transform(image)
-
-        mask = torch.tensor(mask, dtype=torch.long)
-        return image, mask
-
+    The Cityscapes weights have 19 classes, so the final layers do not fit and are
+    trained from scratch.
+    """
+    state_dict = torch.load(path, map_location=device)
+    own = model.state_dict()
+    fitting = {k: v for k, v in state_dict.items() if k in own and v.shape == own[k].shape}
+    model.load_state_dict(fitting, strict=False)
+    print(f"Loaded {len(fitting)} of {len(own)} layers from {path}")
 
 
 # Train Function
@@ -128,36 +128,31 @@ def train(model, loader, optimizer, criterion, device):
 
 # Main Training Loop
 def main():
-    cfg_path = os.path.join(CONFIGS_DIR, "bisenet_config.yaml")
-    cfg = load_config(cfg_path)
+    cfg = load_config(CONFIG_PATH)
 
     # Device Setup
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
 
-    # Data Transformations
-    transform = transforms.Compose([
-        transforms.Resize((cfg["input_height"], cfg["input_width"])),
-        transforms.ToTensor(),
-    ])
-
-    dataset = UAVDataset(cfg["train_images"], cfg["train_masks"], transform)
-    dataloader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=True)
+    # Data
+    dataset = UAVDataset(
+        ROOT_DIR / cfg["train_images"],
+        ROOT_DIR / cfg["train_masks"],
+        size=(cfg["input_width"], cfg["input_height"]),
+    )
+    # A last batch with a single image would fail in batch normalization
+    single_left = len(dataset) > cfg["batch_size"] and len(dataset) % cfg["batch_size"] == 1
+    dataloader = DataLoader(dataset, batch_size=cfg["batch_size"], shuffle=True, drop_last=single_left)
 
     # Model Initialization
-    model = BiSeNetV2(cfg["num_classes"])
-    model = model.to(device)
+    model = BiSeNetV2(cfg["num_classes"]).to(device)
 
     # Load pretrained weights
-    if cfg.get("pretrained_weights") and os.path.exists(cfg["pretrained_weights"]):
-        try:
-            print(f"Loading pretrained weights from {cfg['pretrained_weights']}")
-            state_dict = torch.load(cfg["pretrained_weights"], map_location=device)
-            model.load_state_dict(state_dict, strict=False)
-        except Exception as e:
-            print(f"Could not load pretrained weights: {e}")
+    pretrained = ROOT_DIR / cfg["pretrained_weights"] if cfg.get("pretrained_weights") else None
+    if pretrained and pretrained.exists():
+        load_pretrained(model, pretrained, device)
     else:
-        print("No pretrained weights found, starting from scratch.")
+        print("No Cityscapes weights found, using the default BiSeNetV2 initialization.")
 
     # Loss and Optimizer Setup
     criterion = nn.CrossEntropyLoss(ignore_index=255)
@@ -170,12 +165,12 @@ def main():
         print(f"Epoch [{epoch+1}/{cfg['epochs']}], Loss: {loss:.4f}")
 
     # Save model checkpoint
-    os.makedirs(os.path.dirname(cfg["save_path"]), exist_ok=True)
-    torch.save(model.state_dict(), cfg["save_path"])
-    print(f"Model saved to {cfg['save_path']}")
+    save_path = ROOT_DIR / cfg["save_path"]
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), save_path)
+    print(f"Model saved to {save_path}")
 
 
 # Entry Point
 if __name__ == "__main__":
-    import numpy as np
     main()
